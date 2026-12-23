@@ -1,7 +1,7 @@
 [project]
 name = "voice-exploration"
 version = "0.1.0"
-description = "Add your description here"
+description = "Record one sentence, then hear any text in that voice, with all models running locally on Apple Silicon."
 readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
