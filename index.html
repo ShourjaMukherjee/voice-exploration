@@ -1,0 +1,235 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Copy my voice</title>
+<style>
+  :root { --bg:#f6f6f4; --card:#fff; --text:#1b1b1a; --muted:#6b6b68; --line:#e2e2de; --accent:#2f6fed; --bad:#c62828; --good:#1f8a4c; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141413; --card:#1e1e1d; --text:#ececea; --muted:#9a9a96; --line:#333330; --accent:#6f9dff; --bad:#ff7b72; --good:#5fd08b; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--text); font:16px/1.5 system-ui, sans-serif; }
+  main { max-width:680px; margin:0 auto; padding:28px 16px 80px; }
+  h1 { font-size:22px; margin:0 0 4px; } h2 { font-size:16px; margin:0 0 10px; }
+  .sub, .hint, small { color:var(--muted); font-size:13px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:16px; }
+  section.locked { opacity:.45; pointer-events:none; }
+  .num { display:inline-grid; place-items:center; width:24px; height:24px; border-radius:50%; background:var(--accent); color:#fff; font-size:13px; margin-right:8px; }
+  .num.ok { background:var(--good); }
+  blockquote { margin:10px 0 14px; padding:10px 14px; border-left:3px solid var(--accent); background:var(--bg); border-radius:6px; font-size:18px; }
+  button { font:inherit; border:1px solid var(--line); background:var(--card); color:var(--text); padding:9px 16px; border-radius:8px; cursor:pointer; }
+  button.primary { background:var(--accent); border-color:var(--accent); color:#fff; font-weight:600; }
+  button.rec { background:var(--bad); border-color:var(--bad); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  textarea { width:100%; min-height:90px; font:inherit; padding:10px; border-radius:8px; border:1px solid var(--line); background:var(--bg); color:var(--text); resize:vertical; }
+  audio { width:100%; margin-top:10px; height:36px; }
+  .row { display:flex; gap:12px; align-items:center; flex-wrap:wrap; }
+  .msg { margin-top:10px; font-size:14px; min-height:21px; } .bad { color:var(--bad); } .good { color:var(--good); }
+  .meter { flex:1; min-width:120px; height:8px; background:var(--bg); border-radius:4px; overflow:hidden; }
+  .meter i { display:block; height:100%; width:0; background:var(--good); transition:width .08s; }
+  .spin { display:inline-block; width:14px; height:14px; border:2px solid var(--line); border-top-color:var(--accent); border-radius:50%; animation:s .7s linear infinite; vertical-align:-2px; margin-right:6px; }
+  @keyframes s { to { transform:rotate(360deg); } }
+  .models label { display:block; padding:8px 10px; border:1px solid var(--line); border-radius:8px; margin-bottom:6px; cursor:pointer; }
+  .models input { margin-right:8px; }
+  .set { display:grid; grid-template-columns:150px 1fr 48px; gap:4px 12px; align-items:center; margin-top:10px; }
+  .set .hint { grid-column:1 / -1; margin-top:-4px; } .set output { text-align:right; font-variant-numeric:tabular-nums; }
+  .set.off { opacity:.4; pointer-events:none; }
+  input[type=range] { width:100%; accent-color:var(--accent); } select { font:inherit; padding:4px; }
+  ol.steps { list-style:none; padding:0; margin:12px 0 0; font-size:14px; } ol.steps li { padding:3px 0; color:var(--muted); }
+  ol.steps li.now { color:var(--text); } ol.steps li.ok { color:var(--good); }
+  progress { width:100%; height:6px; accent-color:var(--accent); }
+  .result { border-top:1px solid var(--line); padding-top:12px; margin-top:12px; }
+</style>
+<main>
+  <h1>Copy my voice</h1>
+  <div class="sub">All models run on this computer. No audio leaves it.</div>
+
+  <section id="s1">
+    <h2><span class="num" id="n1">1</span>Record your voice</h2>
+    <div>Press <b>Record</b>. Read only this sentence. Then press <b>Stop</b>.</div>
+    <blockquote id="sentence">…</blockquote>
+    <div class="row">
+      <button id="rec" class="primary">● Record</button>
+      <span id="timer" class="hint"></span>
+      <div class="meter" id="meter" hidden><i></i></div>
+    </div>
+    <div class="msg" id="voiceMsg"></div>
+    <audio id="voiceAudio" controls hidden></audio>
+  </section>
+
+  <section id="s2" class="locked">
+    <h2><span class="num">2</span>Type the text to speak</h2>
+    <textarea id="text" maxlength="2000">This is my cloned voice. It was made from one sentence.</textarea>
+    <div class="hint"><span id="count"></span> / 2000 characters. One sentence on each line gives the most stable result.</div>
+  </section>
+
+  <section id="s3" class="locked">
+    <h2><span class="num">3</span>Settings</h2>
+    <div class="models" id="models"></div>
+    <div id="settings"></div>
+    <div class="row" style="margin-top:12px"><button id="reset">Reset settings</button><span class="hint" id="setNote"></span></div>
+  </section>
+
+  <section id="s4" class="locked">
+    <h2><span class="num">4</span>Listen</h2>
+    <div class="row"><button id="speak" class="primary" disabled>Speak in my voice</button><span class="hint" id="why"></span></div>
+    <ol class="steps" id="steps" hidden></ol>
+    <div class="msg bad" id="speakMsg"></div>
+    <div id="results"></div>
+  </section>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+const SLIDERS = [
+  { id: "temperature", label: "Temperature", min: 0.1, max: 1.5, step: 0.05, hint: "Lower: stable and flat. Higher: more expressive, more errors." },
+  { id: "top_p", label: "Top-p", min: 0.1, max: 1, step: 0.05, hint: "Lower: only the most probable sounds. Safer, less natural.", qwen: true },
+  { id: "top_k", label: "Top-k", min: 1, max: 100, step: 1, hint: "Number of candidate sounds at each step.", qwen: true },
+  { id: "repetition_penalty", label: "Repetition penalty", min: 1, max: 1.5, step: 0.01, hint: "Higher: fewer loops and repeated sounds.", qwen: true },
+];
+let cfg, hasVoice = false, busy = false, recorder = null;
+
+async function api(path, options) {
+  const r = await fetch(path, options);
+  if (r.ok) return r;
+  let detail = r.statusText;
+  try { const d = (await r.json()).detail; detail = typeof d === "string" ? d : d.map(e => `${e.loc.at(-1)}: ${e.msg}`).join("; "); } catch {}
+  throw new Error(detail);
+}
+
+// ---- settings ----
+function renderSettings() {
+  $("models").innerHTML = cfg.models.map(m =>
+    `<label><input type="radio" name="model" value="${m.id}"><b>${m.label}</b> <small>${m.note}${m.downloaded ? "" : " Not downloaded yet."}</small></label>`).join("");
+  $("settings").innerHTML = SLIDERS.map(s =>
+    `<div class="set" data-qwen="${!!s.qwen}"><label for="${s.id}">${s.label}</label><input type="range" id="${s.id}" min="${s.min}" max="${s.max}" step="${s.step}"><output id="${s.id}Out"></output><div class="hint">${s.hint}</div></div>`).join("") +
+    `<div class="set" data-qwen="true"><label for="language">Language</label><select id="language">${cfg.languages.map(l => `<option>${l}</option>`).join("")}</select><span></span></div>
+     <div class="set" data-qwen="true"><label for="use_transcript">Use the sentence text</label><span><input type="checkbox" id="use_transcript"></span><span></span>
+       <div class="hint">On: best voice match, but you must read the sentence exactly. Off: more stable, less similar.</div></div>`;
+  document.querySelectorAll("#s3 input, #s3 select").forEach(el => el.addEventListener("input", showSettings));
+  applySettings(cfg.defaults);
+}
+function applySettings(v) {
+  document.querySelector(`input[name=model][value="${v.model}"]`).checked = true;
+  SLIDERS.forEach(s => $(s.id).value = v[s.id]);
+  $("language").value = v.language; $("use_transcript").checked = v.use_transcript;
+  showSettings();
+}
+function readSettings() {
+  const v = { model: document.querySelector("input[name=model]:checked").value, language: $("language").value, use_transcript: $("use_transcript").checked };
+  SLIDERS.forEach(s => v[s.id] = Number($(s.id).value));
+  return v;
+}
+function showSettings() {
+  const v = readSettings(), pocket = v.model === "pocket";
+  SLIDERS.forEach(s => $(s.id + "Out").textContent = v[s.id]);
+  document.querySelectorAll('.set[data-qwen="true"]').forEach(el => el.classList.toggle("off", pocket));
+  $("setNote").textContent = pocket ? "Pocket TTS uses only the temperature." : "";
+}
+
+// ---- step 1: record ----
+function wav(samples, rate) {
+  const b = new DataView(new ArrayBuffer(44 + samples.length * 2)), str = (o, s) => [...s].forEach((c, i) => b.setUint8(o + i, c.charCodeAt(0)));
+  str(0, "RIFF"); b.setUint32(4, 36 + samples.length * 2, true); str(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true);
+  b.setUint32(24, rate, true); b.setUint32(28, rate * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); str(36, "data"); b.setUint32(40, samples.length * 2, true);
+  samples.forEach((s, i) => b.setInt16(44 + i * 2, Math.max(-1, Math.min(1, s)) * 32767, true));
+  return new Blob([b], { type: "audio/wav" });
+}
+function voiceMsg(text, cls = "") { $("voiceMsg").className = "msg " + cls; $("voiceMsg").innerHTML = text; }
+
+async function startRecording() {
+  let stream;
+  try { stream = await navigator.mediaDevices.getUserMedia({ audio: true }); }
+  catch { return voiceMsg("The browser cannot use the microphone. Allow microphone access for this page, then try again.", "bad"); }
+  const ctx = new AudioContext(), analyser = ctx.createAnalyser(), data = new Uint8Array(analyser.fftSize = 512), chunks = [], t0 = Date.now();
+  ctx.createMediaStreamSource(stream).connect(analyser);
+  recorder = new MediaRecorder(stream);
+  recorder.ondataavailable = e => chunks.push(e.data);
+  const tick = setInterval(() => {
+    const secs = (Date.now() - t0) / 1000;
+    analyser.getByteTimeDomainData(data);
+    $("meter").firstElementChild.style.width = Math.min(100, Math.max(...data.map(x => Math.abs(x - 128))) / 128 * 160) + "%";
+    $("timer").textContent = `${secs.toFixed(1)} s` + (secs < 3 ? " — continue to read" : "");
+    if (secs >= 15) recorder.stop();
+  }, 80);
+  recorder.onstop = async () => {
+    clearInterval(tick); stream.getTracks().forEach(t => t.stop()); recorder = null;
+    $("rec").textContent = "● Record again"; $("rec").className = "primary"; $("rec").disabled = true; $("meter").hidden = true; $("timer").textContent = "";
+    voiceMsg('<span class="spin"></span>Checking and saving the recording…');
+    try {
+      const decoded = await ctx.decodeAudioData(await new Blob(chunks).arrayBuffer());
+      const off = new OfflineAudioContext(1, Math.ceil(decoded.duration * 24000), 24000), src = off.createBufferSource();
+      src.buffer = decoded; src.connect(off.destination); src.start();
+      const form = new FormData(); form.append("file", wav((await off.startRendering()).getChannelData(0), 24000), "voice.wav");
+      const r = await (await api("/api/voice", { method: "POST", body: form })).json();
+      setVoice(r.seconds, r.warning);
+    } catch (e) { voiceMsg(e.message, "bad"); }
+    ctx.close(); $("rec").disabled = false;
+  };
+  recorder.start();
+  $("rec").textContent = "■ Stop"; $("rec").className = "rec"; $("meter").hidden = false; voiceMsg("Recording… read the sentence now.");
+}
+function setVoice(seconds, warning) {
+  hasVoice = true; $("n1").textContent = "✓"; $("n1").classList.add("ok"); $("rec").textContent = "● Record again";
+  voiceMsg(`Voice saved (${seconds} s of speech).` + (warning ? ` <span class="bad">${warning}</span>` : ""), "good");
+  $("voiceAudio").src = "/api/audio/voice.wav?" + Date.now(); $("voiceAudio").hidden = false;
+  ["s2", "s3", "s4"].forEach(id => $(id).classList.remove("locked"));
+  refresh();
+}
+$("rec").onclick = () => recorder ? recorder.stop() : startRecording();
+
+// ---- step 4: speak ----
+function refresh() {
+  const n = $("text").value.trim().length;
+  $("count").textContent = $("text").value.length;
+  const why = busy ? "" : !hasVoice ? "Record your voice first." : !n ? "Type some text first." : "";
+  $("why").textContent = why; $("speak").disabled = busy || !!why; $("rec").disabled = busy;
+}
+function step(id, text, state) {
+  let li = $("st-" + id);
+  if (!li) { li = document.createElement("li"); li.id = "st-" + id; $("steps").append(li); }
+  li.className = state; li.innerHTML = (state === "now" ? '<span class="spin"></span>' : state === "ok" ? "✓ " : "") + text;
+}
+const done = id => { const li = $("st-" + id); if (li && li.className === "now") step(id, li.textContent.replace(/…$/, ""), "ok"); };
+const GB = b => (b / 1e9).toFixed(2);
+
+async function speakNow() {
+  const settings = readSettings(), text = $("text").value.trim(), t0 = Date.now();
+  busy = true; refresh(); $("speakMsg").textContent = ""; $("steps").innerHTML = ""; $("steps").hidden = false; $("speak").innerHTML = '<span class="spin"></span>Working…';
+  const clock = setInterval(() => $("why").textContent = `${((Date.now() - t0) / 1000).toFixed(0)} s`, 250);
+  step("send", "Request sent…", "now");
+  try {
+    const r = await api("/api/speak", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ ...settings, text }) });
+    const reader = r.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let buf = "";;) {
+      const { value, done: end } = await reader.read();
+      if (end) break;
+      buf += value;
+      const lines = buf.split("\n"); buf = lines.pop();
+      for (const e of lines.filter(Boolean).map(JSON.parse)) {
+        done("send");
+        if (e.stage === "download") step("dl", `Download the model: ${GB(e.done)} of ${GB(e.total)} GB<progress value="${e.done}" max="${e.total || 1}"></progress>`, "now");
+        if (e.stage === "load") step("load", "Load the model into memory…", "now");
+        if (e.stage === "generate") { done("dl"); done("load"); step("gen", e.seconds ? `Make speech: ${e.seconds.toFixed(1)} s made…` : "Read your voice and start the speech…", "now"); }
+        if (e.stage === "error") throw new Error(e.message);
+        if (e.stage === "done") { done("gen"); addResult(e, settings, text); }
+      }
+    }
+  } catch (e) { $("speakMsg").textContent = e.message; document.querySelectorAll("#steps li.now").forEach(li => li.className = ""); }
+  clearInterval(clock); busy = false; $("speak").textContent = "Speak in my voice"; refresh();
+  api("/api/config").then(r => r.json()).then(c => cfg.models = c.models).catch(() => {});
+}
+function addResult(e, s, text) {
+  const div = document.createElement("div"); div.className = "result";
+  const model = cfg.models.find(m => m.id === s.model).label;
+  const detail = s.model === "pocket" ? `temp ${s.temperature}` : `temp ${s.temperature}, top-p ${s.top_p}, top-k ${s.top_k}, rep ${s.repetition_penalty}, ${s.language}, text ${s.use_transcript ? "on" : "off"}`;
+  div.innerHTML = `<div></div><audio controls autoplay src="${e.url}"></audio><small>${model} · ${detail}<br>${e.seconds.toFixed(1)} s of speech in ${e.took.toFixed(1)} s (${(e.seconds / e.took).toFixed(1)}× real time)</small>`;
+  div.firstChild.textContent = text.length > 90 ? text.slice(0, 90) + "…" : text;
+  $("results").prepend(div);
+}
+$("speak").onclick = speakNow; $("text").oninput = refresh; $("reset").onclick = () => applySettings(cfg.defaults);
+
+api("/api/config").then(r => r.json()).then(c => {
+  cfg = c; $("sentence").textContent = c.sentence; renderSettings();
+  if (c.voice_seconds) setVoice(c.voice_seconds); else refresh();
+}).catch(e => voiceMsg("The server does not answer: " + e.message, "bad"));
+</script>
+</html>
