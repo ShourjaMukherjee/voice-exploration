@@ -18,6 +18,8 @@ uv run app.py clip.wav "Text"      # no page, writes out.wav
 
 ## How it works
 
+Diagram of the full pipeline: [ARCHITECTURE.md](ARCHITECTURE.md)
+
 The model weights do not change. The clip is a prompt: the model continues speech in the voice that it hears, in the same way as an LLM continues a style from one example.
 
 With "Use the sentence text" on, Qwen3-TTS gets the clip and its exact transcript and continues them. With it off, the model uses only a speaker embedding of the clip.
